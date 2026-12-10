@@ -1924,7 +1924,7 @@ async function _agregarArchivosPdf(files) {
   lista.innerHTML = '<div style="color:var(--text2)">Leyendo archivos…</div>';
   try {
     if (!_cpdf.pols) {
-      var r = await sb.from('polizas').select('id,numero_poliza,pdf_url,ramo,aseguradora,patente,fecha_inicio,fecha_vencimiento,datos_ramo,cliente_id,valor_cuota,clientes(nombre,apellido,razon_social,tipo_cliente)');
+      var r = await sb.from('polizas').select('id,numero_poliza,pdf_url,ramo,aseguradora,patente,fecha_inicio,fecha_vencimiento,datos_ramo,cliente_id,valor_cuota,estado,paquete_de,clientes(nombre,apellido,razon_social,tipo_cliente)');
       if (r.error) throw r.error;
       _cpdf.pols = {};
       _cpdf.porRef = {}; _cpdf.porArchivo = {};
@@ -1975,6 +1975,7 @@ function _estadoItemPdf(it, reemp) {
     return [per + ' · se guarda y actualiza la cuota', '#1D4ED8'];
   }
   if (it.hecho && it.soloDatos) return [it.completados ? '✓ Datos completados' : '✓ Ya tenía todos los datos', '#166534'];
+  if (it.hecho && it.renovoA) return ['✓ Renovación de la N° ' + it.renovoA + ' cargada · la anterior quedó como renovada', '#166534'];
   if (it.hecho) return it.verif && !it.verif.ok ? ['✓ ' + (it.creada ? 'Creada' : 'Subido') + ' · ⚠ revisar', '#B45309'] : ['✓ ' + (it.creada ? 'Póliza creada' : 'Subido') + (it.verif ? ' · verificada' : ''), '#166534'];
   if (it.error) return ['Error: ' + it.error, '#B91C1C'];
   if (!it.pol && it.nueva) {
@@ -1982,7 +1983,7 @@ function _estadoItemPdf(it, reemp) {
     var dn = it.nueva.d, fal = [];
     if (!dn.numero_poliza) fal.push('N° de póliza'); if (!dn.aseguradora) fal.push('compañía'); if (!dn.fecha_inicio) fal.push('fecha desde');
     if (!it.nueva.cliente && !dn.asegurado) fal.push('cliente');
-    return fal.length ? ['Póliza nueva · falta completar: ' + fal.join(', '), '#B45309'] : ['Póliza nueva · se crea al subir', '#1D4ED8'];
+    return fal.length ? ['Póliza nueva · falta completar: ' + fal.join(', '), '#B45309'] : [it.nueva.esRenov && it.nueva.renov ? '🔄 Renovación de la N° ' + it.nueva.renov.numero_poliza + ' · se carga al subir' : 'Póliza nueva · se crea al subir', '#1D4ED8'];
   }
   if (!it.pol) return ['Sin póliza con ese número', '#B45309'];
   if (it.pol.pdf_url && !reemp) return ['Ya tiene PDF · completo los datos que falten', '#1D4ED8'];
@@ -15582,17 +15583,20 @@ async function _prepararNuevas() {
       if (ya) { it.pol = ya; continue; }
       var cl = _buscarClienteNuevo(d);
       it.nueva = { d: d, cliente: cl, crear: !!(d.numero_poliza && d.aseguradora && d.fecha_inicio && (cl || d.asegurado)) };
+      it.nueva.renov = _buscarRenovacionDe(d, cl); it.nueva.esRenov = !!it.nueva.renov;
     } catch (e) { it.nueva = { d: { numero_poliza: (it.file.name.match(/\d{5,}/) || [''])[0] }, error: 'No se pudo leer el PDF', crear: false }; }
   }
 }
 function _nvCampo(idx, campo, valor) {
   var it = _cpdf.items[idx]; if (!it || !it.nueva) return;
+  if (campo === 'esRenov') { it.nueva.esRenov = !!valor; _renderCargaPdfs(); return; }
   if (campo === 'crear') { it.nueva.crear = valor; it.nueva.desmarcada = !valor; } else it.nueva.d[campo] = valor;
   delete it.error; // al corregir un dato, se puede volver a intentar
   // Si completaste lo que faltaba (y no la destildaste vos), queda tildada para crearla
   var dd = it.nueva.d;
   if (campo !== 'crear' && !it.nueva.desmarcada && dd.numero_poliza && dd.aseguradora && dd.fecha_inicio && (it.nueva.cliente || dd.asegurado || campo === 'cliente_id')) it.nueva.crear = true;
   if (campo === 'cliente_id') it.nueva.cliente = valor ? (_cpdf.clientes || []).find(function (c) { return c.id === valor; }) : null;
+  if (campo !== 'crear') { it.nueva.renov = _buscarRenovacionDe(it.nueva.d, it.nueva.cliente); it.nueva.esRenov = !!it.nueva.renov; }
   _renderCargaPdfs();
 }
 function _htmlNueva(it, idx) {
@@ -15604,6 +15608,10 @@ function _htmlNueva(it, idx) {
   return '<div class="cpdf-nueva">'
     + '<label style="display:flex;gap:6px;align-items:center;font-weight:600;color:#1D4ED8"><input type="checkbox" style="width:auto;margin:0"' + (n.crear ? ' checked' : '') + ' onchange="_nvCampo(' + idx + ',\'crear\',this.checked)"> Crear esta póliza en el CRM</label>'
     + (n.error ? '<div style="color:#B91C1C">' + esc(n.error) + '</div>' : '')
+    + (n.renov ? '<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0;padding:8px 10px;border-radius:8px;background:' + (n.esRenov ? '#ECFDF5;border:1px solid #A7F3D0' : '#F9FAFB;border:1px solid #E5E7EB') + ';font-size:12.5px;cursor:pointer">'
+      + '<input type="checkbox" style="width:auto;margin:2px 0 0"' + (n.esRenov ? ' checked' : '') + ' onchange="_nvCampo(' + idx + ',\'esRenov\',this.checked)">'
+      + '<span><b>🔄 Es la renovación de la ' + esc(n.renov.ramo || '') + ' N° ' + esc(n.renov.numero_poliza) + '</b> (vence ' + fmtDate(n.renov.fecha_vencimiento) + (n.renov._motivo ? ' · ' + esc(n.renov._motivo) : '') + ')'
+      + '<br><span style="color:#4B5563">La anterior pasa a renovada, se completan los datos que falten, se pasa el paquete y se cierra la tarea de renovación. Destildá si es otra póliza.</span></span></label>' : '')
     + '<div class="cpdf-grid">'
     + '<div><span>N° póliza</span>' + inp('numero_poliza', d.numero_poliza, 'Número') + '</div>'
     + '<div><span>Compañía</span>' + inp('aseguradora', d.aseguradora, 'Compañía') + '</div>'
@@ -15616,6 +15624,80 @@ function _htmlNueva(it, idx) {
     + (!n.cliente ? '<div style="display:flex;gap:6px;margin-top:4px">' + inp('asegurado', d.asegurado, 'Nombre o razón social del cliente nuevo', 'text', '60%') + inp(d.cuit ? 'cuit' : 'dni', d.cuit || d.dni, 'DNI o CUIT', 'text', '40%') + '</div>' : '')
     + '</div></div></div>';
 }
+// ── Renovación con número nuevo ─────────────────────────
+// Cuando la compañía le cambia el número a la póliza al renovar (FedPat), o le agrega "-2" (SMG),
+// se busca la anterior del mismo cliente: misma compañía y ramo, mismo bien (patente, nómina o dirección)
+// y que la nueva empiece cuando vence la anterior.
+function _buscarRenovacionDe(d, cl) {
+  if (!d || !d.fecha_inicio || !_cpdf.pols || !cl) return null; // sin cliente conocido no se adivina
+  var base = function (n) { return _numSinCeros(String(n || '').replace(/-\d+$/, '')); };
+  var cia = function (a) { return String(a || '').toLowerCase().replace(/seguros?|s\.?a\.?|cia\.?|compa[nñ][ií]a|de|la|del/g, '').replace(/[^a-z]/g, ''); };
+  var auto = function (r) { return /automotor|motos/i.test(r || ''); };
+  var ini = new Date(d.fecha_inicio + 'T12:00:00'), nNum = _numSinCeros(d.numero_poliza);
+  var dnis = (d.personas || []).map(function (x) { return String(x.dni || ''); }).filter(Boolean);
+  var vistos = {}, cands = [];
+  Object.keys(_cpdf.pols).forEach(function (k) {
+    var p = _cpdf.pols[k]; if (!p || vistos[p.id]) return; vistos[p.id] = 1;
+    if (_numSinCeros(p.numero_poliza) === nNum || p.paquete_de) return;
+    if (!/activa|vencida/.test(p.estado || '')) return;
+    if (cl && p.cliente_id !== cl.id) return;
+    if (cia(p.aseguradora) !== cia(d.aseguradora)) return;
+    if (d.ramo && p.ramo !== d.ramo && !(auto(p.ramo) && auto(d.ramo))) return;
+    if (!p.fecha_vencimiento) return;
+    var dias = Math.abs((ini - new Date(p.fecha_vencimiento + 'T12:00:00')) / 864e5);
+    var mismaBase = base(p.numero_poliza) === base(d.numero_poliza) && /-\d+$/.test(String(d.numero_poliza) + String(p.numero_poliza));
+    if (dias > 20 && !mismaBase) return;
+    var dr = _drObj(p), pts = 0, motivo = '';
+    if (mismaBase) { pts += 100; motivo = 'mismo número base'; }
+    var pat = String(d.patente || '').replace(/\s/g, ''), pat0 = String(p.patente || dr.patente || '').replace(/\s/g, '');
+    if (pat && pat0) { if (pat !== pat0) return; pts += 50; motivo = motivo || 'misma patente'; }
+    var dn0 = (dr.personas || []).map(function (x) { return String(x.dni || ''); }).filter(Boolean);
+    if (dnis.length && dn0.length) {
+      var com = dnis.filter(function (x) { return dn0.indexOf(x) >= 0; }).length;
+      if (!com) return; pts += 30; motivo = motivo || (com + ' persona' + (com !== 1 ? 's' : '') + ' en común');
+    }
+    var dir = String(d.ubicacion || '').toLowerCase().replace(/[^a-z0-9]/g, ''), dir0 = String(dr.direccion_riesgo || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (dir && dir0) { if (dir.slice(0, 10) !== dir0.slice(0, 10)) return; pts += 20; motivo = motivo || 'misma dirección'; }
+    cands.push(Object.assign({}, p, { _pts: pts, _motivo: motivo || 'mismo cliente, compañía y ramo' }));
+  });
+  if (!cands.length) return null;
+  cands.sort(function (a, b) { return b._pts - a._pts; });
+  // Si hay varias iguales y ninguna coincide por bien, no se adivina
+  if (cands.length > 1 && cands[0]._pts === cands[1]._pts) return null;
+  return cands[0];
+}
+async function _aplicarRenovacionAuto(viejaId, nuevaId, d) {
+  var r = await sb.from('polizas').select('*').in('id', [viejaId, nuevaId]);
+  var o = (r.data || []).find(function (x) { return x.id === viejaId; }), n = (r.data || []).find(function (x) { return x.id === nuevaId; });
+  if (!o || !n) return;
+  var dro = _drObj(o), drn = Object.assign({}, _drObj(n)), up = {}, cambios = [];
+  ['marca', 'modelo', 'marca_modelo', 'anio', 'motor', 'chasis', 'uso', 'refact_meses', 'alias', 'ramo_compania', 'direccion_riesgo', 'actividad'].forEach(function (k) { if (dro[k] && !drn[k]) drn[k] = dro[k]; });
+  var $f = function (v) { return '$' + Number(v).toLocaleString('es-AR', { maximumFractionDigits: 2 }); };
+  if (o.valor_cuota && n.valor_cuota && Number(o.valor_cuota) !== Number(n.valor_cuota)) cambios.push('Cuota: ' + $f(o.valor_cuota) + ' → ' + $f(n.valor_cuota));
+  if (dro.suma_asegurada && drn.suma_asegurada && Number(dro.suma_asegurada) !== Number(drn.suma_asegurada)) cambios.push('Suma asegurada: ' + $f(dro.suma_asegurada) + ' → ' + $f(drn.suma_asegurada));
+  var cob0 = o.cobertura || dro.producto, cob1 = n.cobertura || drn.producto;
+  if (cob0 && cob1 && String(cob0).toLowerCase() !== String(cob1).toLowerCase()) cambios.push('Cobertura: ' + cob0 + ' → ' + cob1);
+  if ((dro.personas || []).length && (drn.personas || []).length && dro.personas.length !== drn.personas.length) cambios.push('Personas: ' + dro.personas.length + ' → ' + drn.personas.length);
+  drn.renueva_a = o.numero_poliza;
+  drn.renovacion = { de: o.numero_poliza, fecha: new Date().toISOString().slice(0, 10), cambios: cambios, desde_pdf: true, automatica: true };
+  up.datos_ramo = drn;
+  if (!n.medio_pago && o.medio_pago) up.medio_pago = o.medio_pago;
+  if (o.forma_pago && (!n.forma_pago || (/^\d+ cuotas$/i.test(n.forma_pago) && /mensual/i.test(o.forma_pago)))) up.forma_pago = o.forma_pago;
+  if (!n.cantidad_cuotas && o.cantidad_cuotas) up.cantidad_cuotas = o.cantidad_cuotas;
+  if (!n.dia_debito && o.dia_debito) up.dia_debito = o.dia_debito;
+  if (!n.bien_asegurado && o.bien_asegurado) up.bien_asegurado = o.bien_asegurado;
+  if (!n.prima_anual && n.valor_cuota && /mensual/i.test(up.forma_pago || n.forma_pago || '')) up.prima_anual = Math.round(n.valor_cuota * 12 * 100) / 100;
+  await sb.from('polizas').update(up).eq('id', nuevaId);
+  await sb.from('polizas').update({ estado: 'renovada' }).eq('id', viejaId);
+  await sb.from('polizas').update({ paquete_de: nuevaId }).eq('paquete_de', viejaId);
+  var rt = await sb.from('tareas').select('id,tipo,titulo').eq('poliza_id', viejaId).not('estado', 'in', '(cerrada,completada,cancelada)');
+  var ids = (rt.data || []).filter(function (t) { return /renovaci/i.test(t.tipo || '') || /^(renovar|¿se renov)/i.test(t.titulo || ''); }).map(function (t) { return t.id; });
+  if (ids.length) await sb.from('tareas').update({ estado: 'cerrada', resultado: 'Renovada: póliza nueva N° ' + n.numero_poliza, updated_at: new Date().toISOString() }).in('id', ids);
+  try { await sb.from('interacciones').insert({ productor_id: user.id, cliente_id: n.cliente_id, categoria: 'renovacion', tipo: 'sistema', poliza_id: nuevaId, poliza_numero: n.numero_poliza, poliza_ramo: n.ramo,
+    resumen: '🔄 Renovación: ' + n.ramo + ' N° ' + o.numero_poliza + ' → N° ' + n.numero_poliza + (cambios.length ? ' · ' + cambios.join(' · ') : ''), usuario_nombre: user.email, es_automatico: true }); } catch (e) {}
+  if (_cpdf.pols) { var k = _numSinCeros(o.numero_poliza); if (_cpdf.pols[k]) _cpdf.pols[k].estado = 'renovada'; }
+}
+
 async function _crearPolizaNueva(it) {
   var n = it.nueva, d = n.d;
   if (!d.numero_poliza || !d.aseguradora || !d.fecha_inicio) throw new Error('faltan número, compañía o fecha desde');
@@ -15653,6 +15735,7 @@ async function _crearPolizaNueva(it) {
     .select('id,numero_poliza,pdf_url,ramo,aseguradora,patente,fecha_inicio,fecha_vencimiento,datos_ramo,cliente_id,valor_cuota,clientes(nombre,apellido,razon_social,tipo_cliente)').single();
   if (rp.error) throw rp.error;
   it.pol = rp.data; it.creada = true;
+  if (n.esRenov && n.renov) { try { it.renovoA = n.renov.numero_poliza; await _aplicarRenovacionAuto(n.renov.id, rp.data.id, d); } catch (e) { console.warn('renovación automática', e); } }
   if (d.coberturas && d.coberturas.length) await sb.from('coberturas').insert(d.coberturas.map(function (c) { return { productor_id: user.id, poliza_id: rp.data.id, descripcion: c.descripcion, suma_asegurada: c.suma }; }));
   if (d.personas && d.personas.length) registrarNominaEnBase(d.personas, rp.data, nombreClienteLista(cl));
   if (n.clienteNuevo) {
