@@ -15017,11 +15017,31 @@ async function _leerPdfRenovacion(f) {
   } catch (e) { info.textContent = 'No pude leer el PDF (' + (e.message || e) + '): completá los datos a mano.'; }
   _rvComparar();
 }
+// Datos que son de cada período (número completo, premio, endoso, cuotas emitidas…): no se copian de la póliza vieja
+var _RV_DE_PERIODO = ['poliza_completa', 'poliza_anterior', 'premio_periodo', 'premio_total', 'prima_periodo', 'premio_ultimo_mes', 'prima_ultimo_mes', 'endoso', 'ultimo_endoso',
+  'cuotas_pdf', 'cuota_emitida', 'cuota_estimada', 'cuota_calculada', 'correccion_cuota', 'operacion', 'fuente', 'saldo', 'prorroga_hasta', 'nota_vencimiento', 'fondo_emitido', 'referencia'];
+// Número completo nuevo armado con el formato del viejo: "04-2821755-00000" + 2868113 → "04-2868113-00000"
+function _rvCompleta(compVieja, numViejo, numNuevo) {
+  var nv = _numSinCeros(numViejo), nn = _numSinCeros(numNuevo);
+  if (!compVieja || !nv || !nn) return null;
+  var c = String(compVieja), i = c.indexOf(nv);
+  return i >= 0 ? c.slice(0, i) + nn + c.slice(i + nv.length) : null;
+}
+function _rvLimpiarPeriodo(dr, drOld, numViejo, numNuevo, d) {
+  _RV_DE_PERIODO.forEach(function (k) { delete dr[k]; });
+  d = d || {};
+  if (drOld.poliza_completa) {
+    dr.poliza_anterior = drOld.poliza_completa;
+    var nc = _rvCompleta(drOld.poliza_completa, numViejo, numNuevo); if (nc) dr.poliza_completa = nc;
+  }
+  if (d.premio) dr.premio_periodo = d.premio;
+}
 // Arma la póliza nueva: lo que trae el PDF manda; lo que no trae, se copia de la anterior
 function _rvArmar() {
   var p = _rv.pol, d = _rv.d || {}, v = function (id) { return document.getElementById(id).value.trim(); };
   var drOld = p.datos_ramo; if (typeof drOld === 'string') { try { drOld = JSON.parse(drOld); } catch (e) { drOld = {}; } } drOld = drOld || {};
   var dr = Object.assign({}, drOld); delete dr.verif_pdf; delete dr.renovacion; delete dr.anulacion; delete dr.ultima_factura;
+  _rvLimpiarPeriodo(dr, drOld, p.numero_poliza, v('rv-num'), d);
   ['marca', 'modelo', 'marca_modelo', 'anio', 'motor', 'chasis', 'uso', 'suma_asegurada', 'franquicia_desc', 'franquicia_monto', 'ajuste_automatico', 'producto'].forEach(function (k) { if (d[k]) dr[k] = d[k]; });
   if (d.franquicia_desc && !d.franquicia_monto) delete dr.franquicia_monto;
   if (d.personas && d.personas.length) dr.personas = d.personas;
@@ -15468,8 +15488,15 @@ function extraerDatosPoliza(texto, nombreArchivo) {
     if (!d.coberturas.length) delete d.coberturas;
   }
   // Premio: el último importe de la liquidación del premio (TOTAL)
-  var mliq = T.match(/LIQUIDACI[OÓ]N DEL PREMIO([\s\S]{20,600}?)(?:FORMA DE PAGO|CUOTAS|VENCIMIENTO|PRODUCTOR|$)/);
+  var mliq = T.match(/LIQUIDACI[OÓ]N DEL PREMIO([\s\S]{20,600}?)(?:FORMA DE PAGO|CUOTAS|VENCIMIENTO|PRODUCTOR|EMITIDA EN|IVA INCLUIDO|$)/);
   if (mliq) { var imps = mliq[1].match(/\d{1,3}(?:\.\d{3})*,\d{2}/g) || []; if (imps.length) d.premio = parseFloat(imps[imps.length - 1].replace(/\./g, '').replace(',', '.')); }
+  // La Equitativa: las columnas de la liquidación salen mezcladas (y al lado está el IVA incluido): el premio es el importe más grande
+  if (/EQUITATIVA DEL PLATA/.test(T)) {
+    var mleq = T.match(/LIQUIDACI[OÓ]N DEL PREMIO([\s\S]{20,700}?)(?:CUANDO EL TEXTO|LA ENTIDAD ASEGURADORA|$)/);
+    var ieq = mleq ? (mleq[1].match(/\d{1,3}(?:\.\d{3})*,\d{2}/g) || []).map(function (x) { return parseFloat(x.replace(/\./g, '').replace(',', '.')); }) : [];
+    if (ieq.length) d.premio = Math.max.apply(null, ieq);
+    var mra = T.match(/RENUEVA P[OÓ]LIZA NRO:?\s*(\d+)/); if (mra) d.renueva_nro = mra[1];
+  }
   _extraerAutoPdf(T, d);
   _extraerFedPatPdf(T, d);
   _extraerNomina(T, d);
@@ -15646,9 +15673,11 @@ function _buscarRenovacionDe(d, cl) {
     if (!p.fecha_vencimiento) return;
     var dias = Math.abs((ini - new Date(p.fecha_vencimiento + 'T12:00:00')) / 864e5);
     var mismaBase = base(p.numero_poliza) === base(d.numero_poliza) && /-\d+$/.test(String(d.numero_poliza) + String(p.numero_poliza));
-    if (dias > 20 && !mismaBase) return;
+    var diceRenueva = d.renueva_nro && _numSinCeros(d.renueva_nro) === _numSinCeros(p.numero_poliza);
+    if (dias > 20 && !mismaBase && !diceRenueva) return;
     var dr = _drObj(p), pts = 0, motivo = '';
-    if (mismaBase) { pts += 100; motivo = 'mismo número base'; }
+    if (diceRenueva) { pts += 200; motivo = 'el PDF dice que renueva la N° ' + p.numero_poliza; }
+    if (mismaBase) { pts += 100; motivo = motivo || 'mismo número base'; }
     var pat = String(d.patente || '').replace(/\s/g, ''), pat0 = String(p.patente || dr.patente || '').replace(/\s/g, '');
     if (pat && pat0) { if (pat !== pat0) return; pts += 50; motivo = motivo || 'misma patente'; }
     var dn0 = (dr.personas || []).map(function (x) { return String(x.dni || ''); }).filter(Boolean);
@@ -15678,6 +15707,8 @@ async function _aplicarRenovacionAuto(viejaId, nuevaId, d) {
   var cob0 = o.cobertura || dro.producto, cob1 = n.cobertura || drn.producto;
   if (cob0 && cob1 && String(cob0).toLowerCase() !== String(cob1).toLowerCase()) cambios.push('Cobertura: ' + cob0 + ' → ' + cob1);
   if ((dro.personas || []).length && (drn.personas || []).length && dro.personas.length !== drn.personas.length) cambios.push('Personas: ' + dro.personas.length + ' → ' + drn.personas.length);
+  if (dro.poliza_completa) { if (!drn.poliza_anterior) drn.poliza_anterior = dro.poliza_completa; if (!drn.poliza_completa) { var ncA = _rvCompleta(dro.poliza_completa, o.numero_poliza, n.numero_poliza); if (ncA) drn.poliza_completa = ncA; } }
+  if (d && d.premio && !drn.premio_periodo) drn.premio_periodo = d.premio;
   drn.renueva_a = o.numero_poliza;
   drn.renovacion = { de: o.numero_poliza, fecha: new Date().toISOString().slice(0, 10), cambios: cambios, desde_pdf: true, automatica: true };
   up.datos_ramo = drn;
