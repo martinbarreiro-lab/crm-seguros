@@ -182,6 +182,14 @@
           </div>
         </section>
 
+        <!-- Checklist del día -->
+        <section class="dz-card" id="ck-card">
+          <div class="dz-tit"><h2>✅ Checklist del día</h2><button type="button" class="dz-link" onclick="cargarChecklist()">Actualizar ↻</button></div>
+          <div class="ck-top"><div class="dz-sub" id="ck-sub" style="margin:0">Por área y por urgencia · se tilda solo cuando cerrás la tarea acá o en los chats</div><div class="ck-cnt" id="ck-cnt"></div></div>
+          <div class="ck-bar"><div id="ck-bar"></div></div>
+          <div id="ck-lista"><div class="loading"><span class="spin"></span></div></div>
+        </section>
+
         <!-- 2. Cartera vigente + indicadores -->
         <section class="dz-row">
           <div class="dz-hero">
@@ -3019,9 +3027,74 @@ async function cobCupMandado(cid, deshacer) {
 }
 var _cobCupT = [];
 
+// ===== CHECKLIST DEL DÍA =====
+// Tareas abiertas vencidas, de hoy y de la semana + las que se cerraron hoy (tildadas), agrupadas por área
+var _CK_AREAS = [['siniestros', '🚗 Siniestros'], ['cobranzas', '💵 Cobranzas'], ['renovaciones', '🔄 Renovaciones'], ['ventas', '📝 Cotizaciones y ventas'], ['art', '🏭 ART'], ['comisiones', '💰 Comisiones'], ['general', '🗂 Administración']];
+function _ckArea(t) {
+  var tb = String(t.tablero || '').toLowerCase(), tp = String(t.tipo || '').toLowerCase();
+  if (/comisi/.test(tp) || /comisi/.test(tb)) return 'comisiones';
+  if (/art/.test(tb) && tb.length <= 4) return 'art';
+  if (tb === 'cotizaciones') return 'ventas';
+  return _CK_AREAS.some(function (a) { return a[0] === tb; }) ? tb : 'general';
+}
+async function cargarChecklist() {
+  var box = document.getElementById('ck-lista'); if (!box || !user) return;
+  var esc_ = function (t) { return typeof esc === 'function' ? esc(t) : String(t == null ? '' : t); };
+  var d0 = new Date(), hoy = _hzIso(d0), sem = new Date(d0); sem.setDate(sem.getDate() + 7); var hasta = _hzIso(sem);
+  var ini = new Date(d0); ini.setHours(0, 0, 0, 0);
+  var cols = 'id,titulo,tipo,tablero,estado,fecha_limite,updated_at,resultado,descripcion,poliza_id,cliente_id,clientes(nombre,apellido,razon_social,tipo_cliente),polizas(numero_poliza,ramo,aseguradora)';
+  try {
+    var R = await Promise.all([
+      sb.from('tareas').select(cols).eq('productor_id', user.id).not('estado', 'in', '("cerrada","cancelada","completada")').lte('fecha_limite', hasta),
+      sb.from('tareas').select(cols).eq('productor_id', user.id).in('estado', ['cerrada', 'completada']).gte('updated_at', ini.toISOString())
+    ]);
+    var ab = R[0].data || [], ce = R[1].data || [];
+    var porA = {};
+    ab.forEach(function (t) { var u = t.fecha_limite < hoy ? 0 : t.fecha_limite === hoy ? 1 : 2; (porA[_ckArea(t)] = porA[_ckArea(t)] || []).push({ t: t, u: u, ok: false }); });
+    ce.forEach(function (t) { (porA[_ckArea(t)] = porA[_ckArea(t)] || []).push({ t: t, u: 3, ok: true }); });
+    var tot = ab.length + ce.length, hechas = ce.length;
+    document.getElementById('ck-cnt').innerHTML = tot ? '<b>' + hechas + '</b> / ' + tot + ' hechas' : '';
+    document.getElementById('ck-bar').style.width = (tot ? Math.round(hechas / tot * 100) : 0) + '%';
+    if (!tot) { box.innerHTML = '<div class="ck-vacio">No hay nada pendiente para hoy ni esta semana. 🎉</div>'; return; }
+    var hm = function (iso) { var x = new Date(iso); return ('0' + x.getHours()).slice(-2) + ':' + ('0' + x.getMinutes()).slice(-2); };
+    var pill = ['<span class="ck-pill rj">Vencida</span>', '<span class="ck-pill am">Hoy</span>', '<span class="ck-pill gr">Semana</span>', ''];
+    var html = '';
+    _CK_AREAS.forEach(function (a) {
+      var L = porA[a[0]]; if (!L || !L.length) return;
+      L.sort(function (x, y) { return x.u - y.u || String(x.t.fecha_limite || '').localeCompare(String(y.t.fecha_limite || '')); });
+      var ok = L.filter(function (x) { return x.ok; }).length;
+      html += '<div class="ck-area"><div class="ck-ah"><span>' + a[1] + '</span><span class="ck-ac">' + ok + ' / ' + L.length + '</span></div>';
+      L.forEach(function (x) {
+        var t = x.t, tit = String(t.titulo || t.tipo || 'Tarea'), cl = t.clientes ? nombreClienteLista(t.clientes) : '';
+        if (cl && tit.toUpperCase().indexOf(cl.toUpperCase()) < 0) tit += ' · ' + cl;
+        if (t.polizas && t.polizas.numero_poliza && tit.indexOf(t.polizas.numero_poliza) < 0) tit += ' · ' + (t.polizas.aseguradora || '') + ' ' + t.polizas.numero_poliza;
+        var sub;
+        if (x.ok) sub = 'Hecha · ' + hm(t.updated_at) + (t.resultado ? ' · ' + String(t.resultado).slice(0, 90) : '');
+        else sub = (t.tipo === 'Responder mail' ? '✉️ Mail sin responder' : (t.tipo || 'Tarea')) + ' · ' + (x.u === 0 ? 'venció el ' + fmtDate(t.fecha_limite) : x.u === 1 ? 'para hoy' : 'para el ' + fmtDate(t.fecha_limite));
+        html += '<div class="ck-it' + (x.ok ? ' ok' : '') + '"><button type="button" class="ck-box" title="' + (x.ok ? 'Destildar' : 'Marcar como hecha') + '" onclick="ckTildar(\'' + t.id + '\',' + (x.ok ? 'false' : 'true') + ')">' + (x.ok ? '✓' : '') + '</button>'
+          + '<div class="ck-tx" onclick="verDetalleTarea(\'' + t.id + '\')"><div class="ck-ti">' + esc_(tit) + '</div><div class="ck-su">' + esc_(sub) + '</div></div>' + pill[x.u] + '</div>';
+      });
+      html += '</div>';
+    });
+    box.innerHTML = html;
+  } catch (e) { box.innerHTML = '<div class="ck-vacio">No pude cargar el checklist (' + esc_(e.message || e) + ').</div>'; }
+}
+async function ckTildar(id, hecho) {
+  var up = hecho ? { estado: 'cerrada', resultado: 'Hecho (tildado en el checklist)', updated_at: new Date().toISOString() } : { estado: 'pendiente', updated_at: new Date().toISOString() };
+  var r = await sb.from('tareas').update(up).eq('id', id);
+  if (r.error) { alert('No pude actualizar la tarea: ' + r.error.message); return; }
+  cargarChecklist();
+}
+// Si volvés a la pestaña del CRM (después de resolver algo en un chat), el checklist se actualiza solo
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState !== 'visible' || !user) return;
+  var sd = document.getElementById('sec-dashboard'); if (sd && sd.classList.contains('active')) cargarChecklist();
+});
+
 async function cargarDashboard() {
   await autoPagarDebitos();
   await generarTareasCupon();
+  cargarChecklist();
   var uid = user.id;
   var hoyD = new Date();
   var iso = function(d){ return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); };

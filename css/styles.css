@@ -918,3 +918,21 @@ tr:hover td{background:var(--bg)}
 .cobx-bar-t div{height:8px;border-radius:4px}
 .cobx-empty{padding:26px;text-align:center;color:#5B6472;font-size:13px}
 @media (max-width:760px){.cobx-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.cobx-amt{text-align:left}}
+
+/* Checklist del día */
+.ck-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:4px}
+.ck-cnt{font-size:13px;color:var(--muted);white-space:nowrap}.ck-cnt b{font-size:18px;color:var(--text)}
+.ck-bar{height:6px;background:#F3F4F6;border-radius:3px;margin:8px 0 6px;overflow:hidden}.ck-bar>div{height:6px;background:#10B981;border-radius:3px;width:0;transition:width .3s}
+.ck-area{margin-top:12px}
+.ck-ah{display:flex;justify-content:space-between;font-size:13px;font-weight:600;color:var(--text);padding-bottom:4px;border-bottom:1px solid var(--border)}
+.ck-ac{font-weight:400;color:var(--muted);font-size:12px}
+.ck-it{display:flex;align-items:center;gap:10px;padding:7px 2px;border-bottom:0.5px solid #F3F4F6}
+.ck-box{width:20px;height:20px;min-width:20px;border:1.5px solid #9CA3AF;border-radius:5px;background:#fff;cursor:pointer;font-size:13px;line-height:1;padding:0;color:#fff}
+.ck-box:hover{border-color:#10B981}
+.ck-it.ok .ck-box{background:#10B981;border-color:#10B981}
+.ck-tx{flex:1;min-width:0;cursor:pointer}
+.ck-ti{font-size:13px;color:var(--text)}.ck-su{font-size:11px;color:var(--muted);margin-top:1px}
+.ck-it.ok .ck-ti{text-decoration:line-through;color:var(--muted)}
+.ck-pill{font-size:11px;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.ck-pill.rj{background:#FEE2E2;color:#B91C1C}.ck-pill.am{background:#FEF3C7;color:#92400E}.ck-pill.gr{background:#F3F4F6;color:#6B7280}
+.ck-vacio{padding:14px 0;font-size:13px;color:var(--muted)}
