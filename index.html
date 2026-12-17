@@ -1916,7 +1916,7 @@ function _polizaExistenteDe(d) {
 function abrirCargaPdfs() {
   var m = _envModal();
   document.getElementById('env-titulo').textContent = 'Subir PDFs de pólizas';
-  _cpdf.items = []; _cpdf.pols = null; _cpdf.clientes = null; // siempre trae las pólizas actualizadas
+  _cpdf.items = []; _cpdf.ocultos = []; _cpdf.pols = null; _cpdf.clientes = null; // siempre trae las pólizas actualizadas
   var bxc = m.querySelector('.modal-box'); if (bxc) bxc.style.maxWidth = '880px';
   document.getElementById('env-cuerpo').innerHTML =
     '<p style="font-size:13px;color:var(--text2);margin:0 0 10px">Elegí o arrastrá los PDFs (o un ZIP con PDFs). Cada uno se engancha solo a su póliza por el número que trae en el nombre, ej. <b>Póliza-35135834.pdf</b> o <b>4-35135834-0-9.pdf</b>. Si la póliza no está en el CRM, se lee el PDF y te propone crearla (con el cliente). Las <b>facturas mensuales</b> también se reconocen: se guardan en su póliza y actualizan la cuota.</p>'
@@ -2024,7 +2024,8 @@ function _renderCargaPdfs() {
     return '<tr' + (it.omitir ? ' style="opacity:.55"' : '') + '><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;width:24%;word-break:break-word;vertical-align:top">' + cab + esc(it.file.name) + '</td><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;vertical-align:top">' + esc(pol) + (it.verif && !it.verif.ok ? htmlResultadoVerif(it.verif, it.pol) : '') + (it.nueva && !it.hecho && !it.creada ? _htmlNueva(it, idx) : '') + (it.completados ? '<div style="color:#166534;font-size:11.5px;margin-top:3px">Se cargó: ' + esc(it.completados.join(' · ')) + '</div>' : '') + (it.avisoVig ? '<div style="color:#B45309;font-size:11.5px;margin-top:3px">⚠ ' + esc(it.avisoVig) + '</div>' : '') + '</td><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;color:' + st[1] + ';width:26%;vertical-align:top">' + esc(st[0]) + '</td></tr>';
   }).join('');
   var lista = document.getElementById('cpdf-lista'); if (!lista) return;
-  lista.innerHTML = _cpdf.items.length ? '<div style="margin-bottom:6px;font-weight:600">' + _cpdf.items.length + ' archivo(s) · ' + n + ' para subir' + (nn ? ' <span style="color:#1D4ED8">(' + nn + ' póliza' + (nn > 1 ? 's nuevas' : ' nueva') + ': revisá los datos antes de subir)</span>' : '') + '</div><table style="width:100%;border-collapse:collapse;table-layout:fixed">' + filas + '</table>' : '';
+  var oc = (_cpdf.ocultos || []).length, ocH = oc ? '<div style="font-size:12px;color:var(--text2);margin-top:8px">' + oc + ' PDF' + (oc > 1 ? 's' : '') + ' sugerido' + (oc > 1 ? 's' : '') + ' del mail ya estaba' + (oc > 1 ? 'n' : '') + ' cargado' + (oc > 1 ? 's' : '') + ' en el CRM y no se muestra' + (oc > 1 ? 'n' : '') + '. <a href="#" onclick="event.preventDefault();_cpdf.items=_cpdf.items.concat(_cpdf.ocultos.map(function(x){x.omitir=true;return x;}));_cpdf.ocultos=[];_renderCargaPdfs()">Mostrarlos</a></div>' : '';
+  lista.innerHTML = (_cpdf.items.length ? '<div style="margin-bottom:6px;font-weight:600">' + _cpdf.items.length + ' archivo(s) · ' + n + ' para subir' + (nn ? ' <span style="color:#1D4ED8">(' + nn + ' póliza' + (nn > 1 ? 's nuevas' : ' nueva') + ': revisá los datos antes de subir)</span>' : '') + '</div><table style="width:100%;border-collapse:collapse;table-layout:fixed">' + filas + '</table>' : '') + ocH;
   var btn = document.getElementById('cpdf-ok'); if (btn) { btn.disabled = !n; btn.textContent = n ? 'Subir ' + n + ' PDF' + (n > 1 ? 's' : '') : 'Subir'; }
 }
 // Factura cuya póliza viene en el mismo lote (se crea al subir): se engancha después de crearla
@@ -2141,6 +2142,7 @@ async function traerPolizasDelMail() {
       it.omitir = !(sem === 'verde' && it.file._mail.origen === 'etiqueta');
     }
     // Los sugeridos que ya están cargados no se muestran (no hay nada que hacer con ellos)
+    _cpdf.ocultos = (_cpdf.ocultos || []).concat(_cpdf.items.filter(function (it) { return it.yaEnCrm; }));
     _cpdf.items = _cpdf.items.filter(function (it) { return !it.yaEnCrm; });
     _renderCargaPdfs(); cargarPolizasMail();
   } catch (e) {
