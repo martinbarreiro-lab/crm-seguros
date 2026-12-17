@@ -936,3 +936,4 @@ tr:hover td{background:var(--bg)}
 .ck-pill{font-size:11px;padding:2px 8px;border-radius:10px;white-space:nowrap}
 .ck-pill.rj{background:#FEE2E2;color:#B91C1C}.ck-pill.am{background:#FEF3C7;color:#92400E}.ck-pill.gr{background:#F3F4F6;color:#6B7280}
 .ck-vacio{padding:14px 0;font-size:13px;color:var(--muted)}
+.ck-pill.ok{background:#DCFCE7;color:#166534}
