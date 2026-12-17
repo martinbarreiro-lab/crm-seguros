@@ -2021,8 +2021,21 @@ function _renderCargaPdfs() {
         + (it.hecho ? '' : '<div style="margin:4px 0 2px;display:flex;gap:4px;flex-wrap:wrap"><span style="font-size:11px;color:var(--text2)">' + (it.omitir ? '⏸ Queda para después' : '✅ Aprobada') + '</span><button type="button" class="btn btn-sm" style="padding:1px 8px;font-size:11px" onclick="descartarPdfMail(' + idx + ')" title="No es una póliza o no va: el mail queda con la etiqueta CRM/Descartada y no vuelve a aparecer">✖ Descartar</button></div>');
     }
     var pol = it.pol ? ('N° ' + it.pol.numero_poliza + ' · ' + (it.pol.clientes ? nombreClienteLista(it.pol.clientes) : '') + (it.pol.ramo ? ' · ' + it.pol.ramo : '')) : (it.nueva ? '' : '—');
+    var accH = '';
+    if (ml && !it.hecho) {
+      var acc = [];
+      if (it.pol && !it.factura) {
+        var drp = _drObj(it.pol), de = drp.renueva_a || (drp.renovacion && drp.renovacion.de);
+        acc.push(it.pol.pdf_url ? (reemp ? '📎 Reemplaza el PDF que ya tenía esta póliza' : '📎 Esta póliza ya tiene PDF: solo completa los datos que falten') : '📎 Le agrega el PDF a esta póliza (no tenía)');
+        if (de) acc.push('🔄 Esta póliza ya está cargada como la renovación de la N° ' + de + ': no hay que renovar nada');
+        if (it.prevCambios && it.prevCambios.length) acc.push('✏️ Además completa: ' + it.prevCambios.join(' · ')); else acc.push('No cambia ningún dato de la póliza');
+      } else if (it.nueva && it.nueva.esRenov && it.nueva.renov) acc.push('🔄 Crea la póliza nueva como renovación de la N° ' + it.nueva.renov.numero_poliza + ' (la vieja pasa a "renovada")');
+      else if (it.nueva) acc.push('➕ Crea una póliza nueva en el CRM');
+      else if (it.factura) acc.push('🧾 Guarda la factura en la póliza y actualiza la cuota');
+      accH = acc.length ? '<div class="pm-acc"><b>Qué hace al subir:</b><br>' + acc.map(esc).join('<br>') + '</div>' : '';
+    }
     var cmpH = (it.cmp && !it.hecho) ? '<table class="pm-cmp"><tr><th></th><th>En el PDF</th><th>En el CRM</th><th></th></tr>' + it.cmp.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + esc(r[1] || '—') + '</td><td>' + esc(r[2] || '—') + '</td><td>' + (r[3] === true ? '✅' : r[3] === false ? '❌' : '·') + '</td></tr>'; }).join('') + '</table>' : '';
-    return '<tr' + (it.omitir ? ' style="opacity:.55"' : '') + '><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;width:24%;word-break:break-word;vertical-align:top">' + cab + esc(it.file.name) + '</td><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;vertical-align:top">' + esc(pol) + cmpH + (it.verif && !it.verif.ok ? htmlResultadoVerif(it.verif, it.pol) : '') + (it.nueva && !it.hecho && !it.creada ? _htmlNueva(it, idx) : '') + (it.completados ? '<div style="color:#166534;font-size:11.5px;margin-top:3px">Se cargó: ' + esc(it.completados.join(' · ')) + '</div>' : '') + (it.avisoVig ? '<div style="color:#B45309;font-size:11.5px;margin-top:3px">⚠ ' + esc(it.avisoVig) + '</div>' : '') + '</td><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;color:' + st[1] + ';width:26%;vertical-align:top">' + esc(st[0]) + '</td></tr>';
+    return '<tr' + (it.omitir ? ' style="opacity:.55"' : '') + '><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;width:24%;word-break:break-word;vertical-align:top">' + cab + esc(it.file.name) + '</td><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;vertical-align:top">' + esc(pol) + accH + cmpH + (it.verif && !it.verif.ok ? htmlResultadoVerif(it.verif, it.pol) : '') + (it.nueva && !it.hecho && !it.creada ? _htmlNueva(it, idx) : '') + (it.completados ? '<div style="color:#166534;font-size:11.5px;margin-top:3px">Se cargó: ' + esc(it.completados.join(' · ')) + '</div>' : '') + (it.avisoVig ? '<div style="color:#B45309;font-size:11.5px;margin-top:3px">⚠ ' + esc(it.avisoVig) + '</div>' : '') + '</td><td style="padding:5px 6px;border-bottom:1px solid #F1F5F9;color:' + st[1] + ';width:26%;vertical-align:top">' + esc(st[0]) + '</td></tr>';
   }).join('');
   var lista = document.getElementById('cpdf-lista'); if (!lista) return;
   var np = (_cpdf.noPol || []).length, npH = np ? '<div style="font-size:12px;color:var(--text2);margin-top:8px">' + np + ' adjunto' + (np > 1 ? 's' : '') + ' sugerido' + (np > 1 ? 's' : '') + ' no parece' + (np > 1 ? 'n pólizas' : ' una póliza') + ' (retenciones, detalles de pago, liquidaciones…) y no se muestra' + (np > 1 ? 'n' : '') + '. <a href="#" onclick="event.preventDefault();_cpdf.items=_cpdf.items.concat(_cpdf.noPol.map(function(x){x.omitir=true;return x;}));_cpdf.noPol=[];_renderCargaPdfs()">Mostrarlos</a></div>' : '';
@@ -2143,7 +2156,9 @@ async function traerPolizasDelMail() {
         try {
           var txv = await _textoPdf(it.file);
           it.verif = verificarTextoContraPoliza(txv, it.pol); // solo compara: no guarda nada
-          it.cmp = _pmComparar(extraerDatosPoliza(_normTxt(txv), it.file.name) || {}, it.pol);
+          var dpv = extraerDatosPoliza(_normTxt(txv), it.file.name) || {};
+          it.cmp = _pmComparar(dpv, it.pol);
+          try { it.prevCambios = (await _planCompletarPoliza(it.pol.id, dpv)).cambios; } catch (e) {} // solo calcula, no aplica
         } catch (e) {}
       }
       if (it.pol && it.pol.pdf_url && !it.factura && it.file._mail.origen === 'sugerido') it.yaEnCrm = true;
